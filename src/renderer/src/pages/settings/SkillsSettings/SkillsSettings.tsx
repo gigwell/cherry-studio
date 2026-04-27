@@ -28,6 +28,7 @@ import {
   ExternalLink,
   FolderOpen,
   Puzzle,
+  RefreshCw,
   Search,
   Star,
   Trash2,
@@ -53,7 +54,6 @@ const SKILL_NAME_STYLE = {
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap'
 } as const
-const FONT_13_STYLE = { fontSize: 13 } as const
 const SEARCH_PREFIX_STYLE = { opacity: 0.4 } as const
 const EMPTY_ICON_STYLE = { opacity: 0.3 } as const
 const CLOSE_ICON_STYLE = { cursor: 'pointer', opacity: 0.5 } as const
@@ -213,7 +213,7 @@ SearchResultRow.displayName = 'SearchResultRow'
 
 const SkillsSettings: FC = () => {
   const { t } = useTranslation()
-  const { skills, loading, uninstall, refresh } = useInstalledSkills()
+  const { skills, loading, rescanning, uninstall, refresh, rescan } = useInstalledSkills()
   const { results, searching, search, clear } = useSkillSearch()
   const { isInstalling, install, installFromZip, installFromDirectory } = useSkillInstall()
 
@@ -341,6 +341,13 @@ const SkillsSettings: FC = () => {
     },
     [search, clear]
   )
+
+  const handleRescan = useCallback(async () => {
+    const changeCount = await rescan()
+    if (changeCount > 0) {
+      message.success(t('settings.skills.rescanSuccess', { count: changeCount }))
+    }
+  }, [rescan, t])
 
   const handleInstall = useCallback(
     async (result: SkillSearchResult) => {
@@ -539,9 +546,16 @@ const SkillsSettings: FC = () => {
                     </Button>
                   </>
                 ) : (
-                  <Typography.Text strong style={FONT_13_STYLE}>
-                    {t('settings.skills.installed')} ({skills.length})
-                  </Typography.Text>
+                  <>
+                    <Typography.Text strong style={FLEX_1_STYLE}>
+                      {t('settings.skills.installed')} ({skills.length})
+                    </Typography.Text>
+                    <Tooltip title={t('settings.skills.rescanTooltip')}>
+                      <RefreshButton onClick={handleRescan} $spinning={rescanning}>
+                        <RefreshCw size={14} />
+                      </RefreshButton>
+                    </Tooltip>
+                  </>
                 )}
               </ListHeader>
 
@@ -884,6 +898,26 @@ const BackButton = styled.div`
   color: var(--color-text-2);
   &:hover {
     background: var(--color-background-soft);
+  }
+`
+
+const RefreshButton = styled.div<{ $spinning: boolean }>`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  color: var(--color-text-3);
+  transition: color 0.15s;
+  animation: ${(p) => (p.$spinning ? 'spin 1s linear infinite' : 'none')};
+  &:hover {
+    color: var(--color-text);
+    background: var(--color-background-soft);
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
   }
 `
 
