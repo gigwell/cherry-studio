@@ -8,6 +8,7 @@ import type {
   OAuthClientInformationMixed,
   OAuthTokens
 } from '@modelcontextprotocol/sdk/shared/auth'
+import fs from 'fs'
 import open from 'open'
 import { sanitizeUrl } from 'strict-url-sanitise'
 
@@ -15,6 +16,15 @@ import { JsonFileStorage } from './storage'
 import type { OAuthProviderOptions } from './types'
 
 const logger = loggerService.withContext('MCP:OAuthClientProvider')
+
+// When CHERRY_MCP_OAUTH_TEST_MODE is set, redirectToAuthorization() writes the
+// auth URL to a temp file instead of calling open(), so test harnesses can
+// intercept the URL and drive the flow via agent-browser or Playwright.
+const OAUTH_TEST_MODE = !!process.env.CHERRY_MCP_OAUTH_TEST_MODE
+const OAUTH_AUTH_URL_FILE = path.join(
+  process.env.TMPDIR || process.env.TEMP || '/tmp',
+  'cherry-studio-mcp-oauth-auth-url.txt'
+)
 
 export class McpOAuthClientProvider implements OAuthClientProvider {
   private storage: JsonFileStorage
@@ -65,13 +75,20 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
   }
 
   async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
-    try {
-      // Open the browser to the authorization URL
-      await open(sanitizeUrl(authorizationUrl.toString()))
-      logger.debug('Browser opened automatically.')
-    } catch (error) {
-      logger.error('Could not open browser automatically.')
-      throw error // Let caller handle the error
+    const urlStr = sanitizeUrl(authorizationUrl.toString())
+    if (OAUTH_TEST_MODE) {
+      // Write auth URL to temp file so test harness can pick it up and drive
+      // the flow with agent-browser / Playwright instead of spawning a browser.
+      fs.writeFileSync(OAUTH_AUTH_URL_FILE, urlStr, 'utf-8')
+      logger.info(`Auth URL written to ${OAUTH_AUTH_URL_FILE}`)
+    } else {
+      try {
+        await open(urlStr)
+        logger.debug('Browser opened automatically.')
+      } catch (error) {
+        logger.error('Could not open browser automatically.')
+        throw error // Let caller handle the error
+      }
     }
   }
 
