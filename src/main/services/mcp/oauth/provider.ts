@@ -19,6 +19,12 @@ const logger = loggerService.withContext('MCP:OAuthClientProvider')
 export class McpOAuthClientProvider implements OAuthClientProvider {
   private storage: JsonFileStorage
   public readonly config: Required<OAuthProviderOptions>
+  // Mutex to prevent concurrent token save operations from racing.
+  // When multiple 401s arrive simultaneously, the SDK may call
+  // auth() → refreshAuthorization() → saveTokens() concurrently.
+  // This mutex ensures token writes are sequential so the last writer wins.
+  // See: https://github.com/modelcontextprotocol/typescript-sdk/issues/1813
+  private refreshLock: Promise<void> = Promise.resolve()
 
   constructor(options: OAuthProviderOptions) {
     const configDir = path.join(getConfigDir(), 'mcp', 'oauth')
@@ -44,7 +50,8 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       client_name: this.config.clientName,
-      client_uri: this.config.clientUri
+      client_uri: this.config.clientUri,
+      scope: 'offline_access'
     }
   }
 
@@ -61,7 +68,22 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
   }
 
   async saveTokens(tokens: OAuthTokens | undefined): Promise<void> {
-    await this.storage.saveTokens(tokens)
+    // Serialize token writes to prevent concurrent refresh operations from
+    // clobbering each other. When multiple 401s arrive simultaneously, the SDK
+    // may call auth() → refreshAuthorization() → saveTokens() concurrently.
+    // This mutex ensures token writes are sequential, so the last writer wins
+    // with the most recent tokens rather than a stale refresh overwriting a fresh one.
+    const prev = this.refreshLock
+    let release!: () => void
+    this.refreshLock = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    try {
+      await prev
+      await this.storage.saveTokens(tokens)
+    } finally {
+      release()
+    }
   }
 
   async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
@@ -105,7 +127,10 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
         break
 
       case 'tokens':
-        // Clear only tokens, preserve client information for re-authentication
+        // Clear tokens. The SDK calls this on InvalidGrantError (expired/revoked refresh token)
+        // and then retries authInternal(), which falls through to a new authorization flow
+        // since no refresh_token is available. Client registration is preserved so the user
+        // only needs to re-consent, not re-register.
         await this.storage.saveTokens(undefined)
         logger.info('Cleared OAuth tokens (access and refresh tokens)')
         break

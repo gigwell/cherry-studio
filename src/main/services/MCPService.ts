@@ -149,6 +149,14 @@ function withCache<T extends unknown[], R>(
 class McpService {
   private clients: Map<string, Client> = new Map()
   private pendingClients: Map<string, Promise<Client>> = new Map()
+  // Per-server auth lock to prevent concurrent re-authorization flows.
+  // When multiple requests hit 401 simultaneously, the SDK's transport layer
+  // independently calls auth() → refreshAuthorization() for each. With rotating
+  // refresh tokens (e.g., Intercom, Atlassian), concurrent refreshes replay the
+  // same consumed token → invalid_grant → full re-auth. This lock ensures only
+  // one handleAuth() runs per server at a time; others await the same promise.
+  // See: https://github.com/modelcontextprotocol/typescript-sdk/issues/1813
+  private authLocks: Map<string, Promise<void>> = new Map()
   private dxtService = new DxtService()
   private activeToolCalls: Map<string, AbortController> = new Map()
   private serverLogs = new ServerLogBuffer(200)
@@ -554,47 +562,73 @@ class McpService {
         }
 
         const handleAuth = async (client: Client, transport: SSEClientTransport | StreamableHTTPClientTransport) => {
-          getServerLogger(server).debug(`Starting OAuth flow`)
-          // Create an event emitter for the OAuth callback
-          const events = new EventEmitter()
+          // Deduplicate concurrent auth attempts for the same server.
+          // If auth is already in progress, await the existing promise instead of
+          // starting a second concurrent flow that would replay consumed refresh tokens.
+          const existingAuth = this.authLocks.get(serverKey)
+          if (existingAuth) {
+            getServerLogger(server).info(
+              `OAuth auth already in progress for server: ${server.name} — awaiting existing flow`
+            )
+            await existingAuth
+            return
+          }
 
-          // Create a callback server
-          const callbackServer = new CallBackServer({
-            port: authProvider.config.callbackPort,
-            path: authProvider.config.callbackPath || '/oauth/callback',
-            events
+          let release!: () => void
+          const authPromise = new Promise<void>((resolve) => {
+            release = resolve
           })
-
-          // Set a timeout to close the callback server
-          const timeoutId = setTimeout(() => {
-            getServerLogger(server).warn(`OAuth flow timed out`)
-            void callbackServer.close()
-          }, 300000) // 5 minutes timeout
+          this.authLocks.set(serverKey, authPromise)
 
           try {
-            // Wait for the authorization code
-            const authCode = await callbackServer.waitForAuthCode()
-            getServerLogger(server).debug(`Received auth code`)
-
-            // Complete the OAuth flow
-            await transport.finishAuth(authCode)
-
-            getServerLogger(server).debug(`OAuth flow completed`)
-
-            const newTransport = await initTransport()
-            // Try to connect again
-            await client.connect(newTransport)
-
-            getServerLogger(server).debug(`Successfully authenticated`)
-          } catch (oauthError) {
-            getServerLogger(server).error(`OAuth authentication failed`, oauthError as Error)
-            throw new Error(
-              `OAuth authentication failed: ${oauthError instanceof Error ? oauthError.message : String(oauthError)}`
+            getServerLogger(server).info(
+              `OAuth handleAuth() triggered — opening browser for full re-authorization. Server: ${server.name}, baseUrl: ${server.baseUrl ?? 'none'}`
             )
+            // Create an event emitter for the OAuth callback
+            const events = new EventEmitter()
+
+            // Create a callback server
+            const callbackServer = new CallBackServer({
+              port: authProvider.config.callbackPort,
+              path: authProvider.config.callbackPath || '/oauth/callback',
+              events
+            })
+
+            // Set a timeout to close the callback server
+            const timeoutId = setTimeout(() => {
+              getServerLogger(server).warn(`OAuth flow timed out`)
+              void callbackServer.close()
+            }, 300000) // 5 minutes timeout
+
+            try {
+              // Wait for the authorization code
+              const authCode = await callbackServer.waitForAuthCode()
+              getServerLogger(server).debug(`Received auth code`)
+
+              // Complete the OAuth flow
+              await transport.finishAuth(authCode)
+
+              getServerLogger(server).debug(`OAuth flow completed`)
+
+              const newTransport = await initTransport()
+              // Try to connect again
+              await client.connect(newTransport)
+
+              getServerLogger(server).debug(`Successfully authenticated`)
+            } catch (oauthError) {
+              getServerLogger(server).error(`OAuth authentication failed`, oauthError as Error)
+              throw new Error(
+                `OAuth authentication failed: ${oauthError instanceof Error ? oauthError.message : String(oauthError)}`
+              )
+            } finally {
+              // Clear the timeout and close the callback server
+              clearTimeout(timeoutId)
+              void callbackServer.close()
+            }
           } finally {
-            // Clear the timeout and close the callback server
-            clearTimeout(timeoutId)
-            void callbackServer.close()
+            // Always clean up the lock
+            this.authLocks.delete(serverKey)
+            release()
           }
         }
 
@@ -615,7 +649,7 @@ class McpService {
               error instanceof Error &&
               (error.name === 'UnauthorizedError' || error.message.includes('Unauthorized'))
             ) {
-              logger.debug(`Authentication required for server: ${server.name}`)
+              logger.info(`Authentication required for server: ${server.name}`)
               await handleAuth(client, transport as SSEClientTransport | StreamableHTTPClientTransport)
             } else {
               throw error
