@@ -1154,9 +1154,15 @@
         "collapse_out": "移出折疊",
         "expand": "展開",
         "file_not_found": "檔案不存在: {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR 失敗，將傳送原始圖片",
+        "ocr_processing": "正在處理 OCR...",
         "open_file": "開啟檔案",
         "open_file_error": "無法開啟檔案: {{path}}",
-        "reveal_in_finder": "在檔案管理器中顯示"
+        "reveal_in_finder": "在檔案管理器中顯示",
+        "scale": "縮放",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "正在縮放圖片..."
       },
       "topics": "話題",
       "translate": "翻譯成 {{target_language}}",
@@ -1206,6 +1212,7 @@
         },
         "context": "新上下文"
       },
+      "ocr_badge": "OCR",
       "quote": "引用",
       "regenerate": {
         "model": "切換模型"
@@ -3961,6 +3968,13 @@
     "channels": {
       "description": "將代理連接到 Telegram、飛書、Discord 等訊息平台。",
       "title": "頻道"
+    },
+    "chat_image_processing": {
+      "default_ocr": "預設 OCR 狀態",
+      "default_scale": "預設縮放百分比",
+      "include_original": "包含原始圖片",
+      "ocr_provider": "OCR 提供者",
+      "title": "聊天圖片處理"
     },
     "data": {
       "app_data": {

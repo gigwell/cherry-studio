@@ -11,6 +11,7 @@ export const scheduledTasksTable = sqliteTable('scheduled_tasks', {
   agent_id: text('agent_id').notNull(),
   name: text('name').notNull(),
   prompt: text('prompt').notNull(),
+  image_processing: text('image_processing'), // JSON: { ocrEnabled: boolean, scalePercent: number, ocrProvider?: string, includeOriginalImage: boolean }
   schedule_type: text('schedule_type').notNull(), // 'cron' | 'interval' | 'once'
   schedule_value: text('schedule_value').notNull(), // cron expression, milliseconds as string, or ISO timestamp
   timeout_minutes: integer('timeout_minutes').notNull().default(2),

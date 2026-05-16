@@ -1154,9 +1154,15 @@
         "collapse_out": "移出折叠",
         "expand": "展开",
         "file_not_found": "文件不存在: {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR 失败，将发送原始图片",
+        "ocr_processing": "正在处理 OCR...",
         "open_file": "打开文件",
         "open_file_error": "无法打开文件: {{path}}",
-        "reveal_in_finder": "在文件管理器中显示"
+        "reveal_in_finder": "在文件管理器中显示",
+        "scale": "缩放",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "正在缩放图片..."
       },
       "topics": "话题",
       "translate": "翻译成 {{target_language}}",
@@ -1206,6 +1212,7 @@
         },
         "context": "清除上下文"
       },
+      "ocr_badge": "OCR",
       "quote": "引用",
       "regenerate": {
         "model": "切换模型"
@@ -3961,6 +3968,13 @@
     "channels": {
       "description": "将 Agent 连接到 Telegram、飞书、Discord 等消息平台。",
       "title": "频道"
+    },
+    "chat_image_processing": {
+      "default_ocr": "默认 OCR 状态",
+      "default_scale": "默认缩放百分比",
+      "include_original": "包含原始图片",
+      "ocr_provider": "OCR 提供者",
+      "title": "聊天图片处理"
     },
     "data": {
       "app_data": {
