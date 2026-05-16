@@ -1153,6 +1153,16 @@ export async function registerIpc(mainWindow: BrowserWindow, app: Electron.App) 
     }
   })
 
+  ipcMain.handle(IpcChannel.Skill_Rescan, async (_, agentId?: string) => {
+    try {
+      const data = await skillService.rescan(agentId)
+      return { success: true, data }
+    } catch (error) {
+      logger.error('Failed to rescan skills', { error })
+      return { success: false, error }
+    }
+  })
+
   ipcMain.handle(IpcChannel.LocalTransfer_ListServices, () => localTransferService.getState())
   ipcMain.handle(IpcChannel.LocalTransfer_StartScan, () => localTransferService.startDiscovery({ resetList: true }))
   ipcMain.handle(IpcChannel.LocalTransfer_StopScan, () => localTransferService.stopDiscovery())

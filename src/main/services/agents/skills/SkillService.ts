@@ -94,6 +94,113 @@ export class SkillService {
   }
 
   /**
+   * Rescan the global Skills directory for filesystem changes.
+   *
+   * Detects new skill directories added outside Cherry Studio and picks up
+   * changes to existing skills' SKILL.md files. Returns the updated skill
+   * list and a count of inserts + updates performed.
+   */
+  async rescan(agentId?: string): Promise<{ skills: InstalledSkill[]; changeCount: number }> {
+    const skillsRoot = path.resolve(getDataPath('Skills'))
+    let changeCount = 0
+
+    let entries: fs.Dirent[]
+    try {
+      entries = await fs.promises.readdir(skillsRoot, { withFileTypes: true })
+    } catch {
+      // Skills directory doesn't exist yet — nothing to scan.
+      return { skills: await this.list(agentId), changeCount: 0 }
+    }
+
+    const dirs = entries.filter((e) => e.isDirectory())
+    const existingSkills = await this.repository.list()
+    const existingByFolder = new Map<string, InstalledSkill>()
+    for (const skill of existingSkills) {
+      existingByFolder.set(skill.folderName, skill)
+    }
+
+    for (const dir of dirs) {
+      const folderName = dir.name
+      const skillDir = path.join(skillsRoot, folderName)
+
+      // Ensure directory path doesn't escape the skills root
+      if (!skillDir.startsWith(skillsRoot + path.sep) && skillDir !== skillsRoot) {
+        continue
+      }
+
+      const skillMdPath = await findSkillMdPath(skillDir)
+      if (!skillMdPath) continue
+
+      const contentHash = await this.installer.computeContentHash(skillDir)
+      const existing = existingByFolder.get(folderName)
+
+      if (!existing) {
+        // New skill directory — register it
+        const metadata = await parseSkillMetadata(skillDir, folderName, 'skills')
+        const tags = metadata.tags ? JSON.stringify(metadata.tags) : null
+        const now = Date.now()
+        const id = randomUUID()
+
+        await this.repository.insert({
+          id,
+          name: metadata.name,
+          description: metadata.description ?? null,
+          folder_name: folderName,
+          source: 'local',
+          source_url: null,
+          namespace: null,
+          author: metadata.author ?? null,
+          tags,
+          content_hash: contentHash,
+          is_enabled: false,
+          created_at: now,
+          updated_at: now
+        })
+
+        changeCount++
+        logger.info('Rescan: new skill registered', { folderName, name: metadata.name })
+      } else if (existing.contentHash !== contentHash) {
+        // Existing skill with changed content — update metadata
+        const metadata = await parseSkillMetadata(skillDir, folderName, 'skills')
+        const tags = metadata.tags ? JSON.stringify(metadata.tags) : null
+
+        await this.repository.updateMetadata(existing.id, {
+          name: metadata.name,
+          description: metadata.description ?? null,
+          author: metadata.author ?? null,
+          tags,
+          content_hash: contentHash
+        })
+
+        changeCount++
+        logger.info('Rescan: skill metadata updated', { folderName, name: metadata.name })
+      }
+
+      // Remove from map so remaining entries are orphaned
+      existingByFolder.delete(folderName)
+    }
+
+    // Remove orphaned DB rows whose directories are missing on disk
+    for (const [folderName, skill] of existingByFolder) {
+      try {
+        await this.uninstall(skill.id)
+        changeCount++
+        logger.info('Rescan: orphaned skill removed', { folderName, skillId: skill.id, name: skill.name })
+      } catch (error) {
+        logger.warn('Rescan: failed to remove orphaned skill', {
+          folderName,
+          skillId: skill.id,
+          error: error instanceof Error ? error.message : String(error)
+        })
+      }
+    }
+
+    const skills = await this.list(agentId)
+    logger.info('Rescan complete', { changeCount, totalSkills: skills.length })
+    return { skills, changeCount }
+  }
+
+  /**
    * Enable or disable a skill for a specific agent.
    *
    * Updates the `agent_skills` join row and creates / removes the
