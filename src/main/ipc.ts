@@ -1014,6 +1014,12 @@ export async function registerIpc(mainWindow: BrowserWindow, app: Electron.App) 
   )
   ipcMain.handle(IpcChannel.OCR_ListProviders, () => ocrService.listProviderIds())
 
+  // Image Processing
+  ipcMain.handle(IpcChannel.Image_Scale, async (_, filePath: string, percent: number) => {
+    const { scaleImageInMain } = await import('./services/ImageScaleService')
+    return scaleImageInMain(filePath, percent)
+  })
+
   // OVMS
   ipcMain.handle(IpcChannel.Ovms_IsSupported, () => isOvmsSupported)
   if (isOvmsSupported) {

@@ -399,6 +399,9 @@ export enum IpcChannel {
   OCR_ocr = 'ocr:ocr',
   OCR_ListProviders = 'ocr:list-providers',
 
+  // Image Processing
+  Image_Scale = 'image:scale',
+
   // OVMS
   Ovms_IsSupported = 'ovms:is-supported',
   Ovms_AddModel = 'ovms:add-model',

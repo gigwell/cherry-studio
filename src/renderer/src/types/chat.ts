@@ -9,6 +9,8 @@ export type InputBarToolType =
   | 'knowledge_base'
   | 'mcp_tools'
   | 'generate_image'
+  | 'ocr'
+  | 'scale'
   | 'mention_models'
   | 'quick_phrases'
   | 'clear_topic'
