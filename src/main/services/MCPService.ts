@@ -277,16 +277,22 @@ class McpService {
           timeout: 1000
         })
         getServerLogger(server).debug(`Ping result`, { ok: !!pingResult })
-        // If the ping fails, remove the client from the cache
-        // and create a new one
         if (!pingResult) {
           this.clients.delete(serverKey)
         } else {
           return existingClient
         }
       } catch (error: any) {
-        getServerLogger(server).error(`Error pinging server ${server.name}`, error as Error)
-        this.clients.delete(serverKey)
+        // Ping failure (timeout, network blip) should NOT destroy the cached
+        // client.  A failed health check is not evidence that the connection is
+        // dead — the server may simply be slow.  If the connection is truly
+        // broken, the next actual MCP request will fail and the caller can
+        // handle that error with proper user-facing feedback.  Destroying the
+        // client here forces a full reconnect through the OAuth auth() path,
+        // which can invalidate perfectly good refresh tokens and trigger an
+        // unwanted re-authorization popup.
+        getServerLogger(server).warn(`Ping failed for ${server.name} — keeping existing client`, error as Error)
+        return existingClient
       }
     }
 
