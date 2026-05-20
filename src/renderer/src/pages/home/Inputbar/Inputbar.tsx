@@ -12,7 +12,6 @@ import db from '@renderer/databases'
 import { useAssistant } from '@renderer/hooks/useAssistant'
 import { useInputText } from '@renderer/hooks/useInputText'
 import { useMessageOperations, useTopicLoading } from '@renderer/hooks/useMessageOperations'
-import { useOcrProviders } from '@renderer/hooks/useOcrProvider'
 import { useSettings } from '@renderer/hooks/useSettings'
 import { useShortcut } from '@renderer/hooks/useShortcuts'
 import { useTextareaResize } from '@renderer/hooks/useTextareaResize'
@@ -164,7 +163,6 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
 
   const { assistant, addTopic, model, setModel, updateAssistant } = useAssistant(initialAssistant.id)
   const { sendMessageShortcut, showInputEstimatedTokens, enableQuickPanelTriggers } = useSettings()
-  const { imageProvider } = useOcrProviders()
   const includeOriginalImage = useAppSelector((state) => state.chatImageProcessing.includeOriginalImage)
   const [estimateTokenCount, setEstimateTokenCount] = useState(0)
   const [contextCount, setContextCount] = useState({ current: 0, max: 0 })
@@ -193,8 +191,8 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
   )
 
   const canAddImageFile = useMemo(() => {
-    return isVisionSupported || isGenerateImageSupported
-  }, [isGenerateImageSupported, isVisionSupported])
+    return isVisionSupported || isGenerateImageSupported || ocrEnabled
+  }, [isGenerateImageSupported, isVisionSupported, ocrEnabled])
 
   const canAddTextFile = useMemo(() => {
     return isVisionSupported || (!isVisionSupported && !isGenerateImageSupported)
@@ -254,45 +252,30 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
     try {
       const uploadedFiles = await FileManager.uploadFiles(files)
 
-      // Process image attachments with OCR/scaling if enabled
+      // Process image attachments with scaling if enabled
+      // Note: OCR is handled at attach time (auto-OCR converts images to text files),
+      // so by the time we send, images in files[] are only those the user kept (or scale targets).
       let processedFiles: FileMetadata[] | undefined = uploadedFiles
-      let contentText = text
+      const contentText = text
 
-      const hasImageProcessing = (ocrEnabled || scalePercent > 0) && uploadedFiles?.some(isImageFileMetadata)
-      if (hasImageProcessing && uploadedFiles) {
+      if (scalePercent > 0 && uploadedFiles?.some(isImageFileMetadata)) {
         const processed = await processImageAttachments(uploadedFiles, {
-          ocrEnabled,
+          ocrEnabled: false, // OCR already done at attach time
           scalePercent,
           includeOriginalImage,
-          ocrProvider: ocrEnabled ? imageProvider : null
+          ocrProvider: null
         })
 
-        // Separate OCR text results from image files
-        const ocrTexts: string[] = []
         const imageFiles: FileMetadata[] = []
-
         for (const result of processed) {
-          if (result.type === 'text' && result.processingType === 'ocr') {
-            ocrTexts.push(result.content)
-            // If includeOriginalImage, keep the original image file
-            if (result.originalFile) {
-              imageFiles.push(result.originalFile)
-            }
-          } else {
-            // For scaled or unprocessed images, keep the file
-            if (result.originalFile) {
-              imageFiles.push(result.originalFile)
-            }
+          if (result.type === 'text' && result.originalFile) {
+            // OCR text from auto-attach — keep the original image if included
+            imageFiles.push(result.originalFile)
+          } else if (result.originalFile) {
+            imageFiles.push(result.originalFile)
           }
         }
-
         processedFiles = imageFiles.length > 0 ? imageFiles : undefined
-
-        // Append OCR text to the user's message content
-        if (ocrTexts.length > 0) {
-          const ocrSection = ocrTexts.map((ocrText, i) => `[OCR Image ${i + 1}]\n${ocrText}`).join('\n\n')
-          contentText = contentText ? `${contentText}\n\n${ocrSection}` : ocrSection
-        }
       }
 
       const baseUserMessage: MessageInputBaseParams = { assistant, topic, content: contentText }
@@ -336,10 +319,8 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
     setTimeoutTimer,
     resizeTextArea,
     focusTextarea,
-    ocrEnabled,
     scalePercent,
-    includeOriginalImage,
-    imageProvider
+    includeOriginalImage
   ])
 
   const tokenCountProps = useMemo(() => {
