@@ -109,6 +109,14 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
       if (tokens) {
         const now = Date.now()
         await this.storage.setLastTokenSaveAt(now)
+        logger.info('OAuth tokens saved', {
+          hasAccessToken: !!tokens.access_token,
+          hasRefreshToken: !!tokens.refresh_token,
+          expiresIn: tokens.expires_in ?? 'unknown',
+          tokenType: tokens.token_type ?? 'unknown'
+        })
+      } else {
+        logger.warn('OAuth tokens cleared (saveTokens called with undefined)')
       }
     } finally {
       release()
@@ -177,14 +185,20 @@ export class McpOAuthClientProvider implements OAuthClientProvider {
         // The guard timestamp is persisted in storage so it survives across provider
         // re-instantiation (e.g. after a ping failure triggers a reconnect).
         const lastSave = await this.storage.getLastTokenSaveAt()
-        if (lastSave && Date.now() - lastSave < INVALIDATE_GUARD_MS) {
+        const elapsed = lastSave ? Date.now() - lastSave : null
+        if (lastSave && elapsed! < INVALIDATE_GUARD_MS) {
           logger.info(
-            `Skipping token invalidation — tokens were saved ${Math.round((Date.now() - lastSave) / 1000)}s ago (within ${INVALIDATE_GUARD_MS / 1000}s guard window)`
+            `Skipping token invalidation — tokens were saved ${Math.round(elapsed! / 1000)}s ago (within ${INVALIDATE_GUARD_MS / 1000}s guard window)`,
+            { lastSave, elapsed, guardMs: INVALIDATE_GUARD_MS }
           )
           break
         }
+        logger.warn('Clearing OAuth tokens (access and refresh tokens) — guard expired or no recent save', {
+          lastSave,
+          elapsed,
+          guardMs: INVALIDATE_GUARD_MS
+        })
         await this.storage.saveTokens(undefined)
-        logger.info('Cleared OAuth tokens (access and refresh tokens)')
         break
 
       case 'client':
