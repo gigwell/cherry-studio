@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export function useInstalledSkills(agentId?: string) {
   const [skills, setSkills] = useState<InstalledSkill[]>([])
   const [loading, setLoading] = useState(false)
+  const [rescanning, setRescanning] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
@@ -77,7 +78,23 @@ export function useInstalledSkills(agentId?: string) {
     [refresh]
   )
 
-  return { skills, loading, error, refresh, toggle, uninstall }
+  const rescan = useCallback(async (): Promise<number> => {
+    setRescanning(true)
+    try {
+      const result = await window.api.skill.rescan(agentId)
+      if (result.success) {
+        setSkills(result.data.skills)
+        return result.data.changeCount
+      }
+      return 0
+    } catch {
+      return 0
+    } finally {
+      setRescanning(false)
+    }
+  }, [agentId])
+
+  return { skills, loading, rescanning, error, refresh, toggle, uninstall, rescan }
 }
 
 /**
