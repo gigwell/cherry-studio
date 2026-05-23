@@ -151,6 +151,14 @@ function withCache<T extends unknown[], R>(
 class McpService {
   private clients: Map<string, Client> = new Map()
   private pendingClients: Map<string, Promise<Client>> = new Map()
+  // Per-server auth lock to prevent concurrent re-authorization flows.
+  // When multiple requests hit 401 simultaneously, the SDK's transport layer
+  // independently calls auth() → refreshAuthorization() for each. With rotating
+  // refresh tokens (e.g., Intercom, Atlassian), concurrent refreshes replay the
+  // same consumed token → invalid_grant → full re-auth. This lock ensures only
+  // one handleAuth() runs per server at a time; others await the same promise.
+  // See: https://github.com/modelcontextprotocol/typescript-sdk/issues/1813
+  private authLocks: Map<string, Promise<{ ok: true } | { ok: false; error: Error }>> = new Map()
   private dxtService = new DxtService()
   private activeToolCalls: Map<string, AbortController> = new Map()
   private serverLogs = new ServerLogBuffer(200)
@@ -287,8 +295,30 @@ class McpService {
           return existingClient
         }
       } catch (error: any) {
-        getServerLogger(server).error(`Error pinging server ${server.name}`, error as Error)
-        this.clients.delete(serverKey)
+        // Ping failure should NOT destroy the cached client.  A failed health
+        // check is not evidence that the connection is dead — the server may
+        // simply be slow.  If the connection is truly broken, the next actual
+        // MCP request will fail and the caller can handle that error with
+        // proper user-facing feedback.  Destroying the client here forces a
+        // full reconnect through the OAuth auth() path, which can invalidate
+        // perfectly good refresh tokens and trigger an unwanted
+        // re-authorization popup.
+        const isAuthError =
+          error?.name === 'UnauthorizedError' ||
+          error?.message?.includes('Unauthorized') ||
+          error?.name === 'InvalidGrantError'
+        if (isAuthError) {
+          getServerLogger(server).warn(
+            `Ping failed for ${server.name} — auth error (tokens likely expired), keeping existing client`,
+            { errorName: error?.name, errorMessage: error?.message }
+          )
+        } else {
+          getServerLogger(server).warn(`Ping failed for ${server.name} — keeping existing client`, {
+            errorName: error?.name,
+            errorMessage: error?.message
+          })
+        }
+        return existingClient
       }
     }
 
@@ -555,48 +585,90 @@ class McpService {
           }
         }
 
-        const handleAuth = async (client: Client, transport: SSEClientTransport | StreamableHTTPClientTransport) => {
-          getServerLogger(server).debug(`Starting OAuth flow`)
-          // Create an event emitter for the OAuth callback
-          const events = new EventEmitter()
-
-          // Create a callback server
-          const callbackServer = new CallBackServer({
-            port: authProvider.config.callbackPort,
-            path: authProvider.config.callbackPath || '/oauth/callback',
-            events
-          })
-
-          // Set a timeout to close the callback server
-          const timeoutId = setTimeout(() => {
-            getServerLogger(server).warn(`OAuth flow timed out`)
-            void callbackServer.close()
-          }, 300000) // 5 minutes timeout
-
-          try {
-            // Wait for the authorization code
-            const authCode = await callbackServer.waitForAuthCode()
-            getServerLogger(server).debug(`Received auth code`)
-
-            // Complete the OAuth flow
-            await transport.finishAuth(authCode)
-
-            getServerLogger(server).debug(`OAuth flow completed`)
-
-            const newTransport = await initTransport()
-            // Try to connect again
-            await client.connect(newTransport)
-
-            getServerLogger(server).debug(`Successfully authenticated`)
-          } catch (oauthError) {
-            getServerLogger(server).error(`OAuth authentication failed`, oauthError as Error)
-            throw new Error(
-              `OAuth authentication failed: ${oauthError instanceof Error ? oauthError.message : String(oauthError)}`
+        const handleAuth = async (
+          client: Client,
+          transport: SSEClientTransport | StreamableHTTPClientTransport
+        ): Promise<void> => {
+          // Deduplicate concurrent auth attempts for the same server.
+          // If auth is already in progress, await the existing promise instead of
+          // starting a second concurrent flow that would replay consumed refresh tokens.
+          const existingAuth = this.authLocks.get(serverKey)
+          if (existingAuth) {
+            getServerLogger(server).info(
+              `OAuth auth already in progress for server: ${server.name} — awaiting existing flow`
             )
+            const result = await existingAuth
+            if (!result.ok) {
+              throw result.error
+            }
+            return
+          }
+
+          let release!: (result: { ok: true } | { ok: false; error: Error }) => void
+          const authPromise = new Promise<{ ok: true } | { ok: false; error: Error }>((resolve) => {
+            release = resolve
+          })
+          this.authLocks.set(serverKey, authPromise)
+
+          let settled = false
+          try {
+            getServerLogger(server).info(
+              `OAuth handleAuth() triggered — opening browser for full re-authorization. Server: ${server.name}, baseUrl: ${server.baseUrl ?? 'none'}`
+            )
+            // Create an event emitter for the OAuth callback
+            const events = new EventEmitter()
+
+            // Create a callback server
+            const callbackServer = new CallBackServer({
+              port: authProvider.config.callbackPort,
+              path: authProvider.config.callbackPath || '/oauth/callback',
+              events
+            })
+
+            // Set a timeout to close the callback server
+            const timeoutId = setTimeout(() => {
+              getServerLogger(server).warn(`OAuth flow timed out`)
+              void callbackServer.close()
+            }, 300000) // 5 minutes timeout
+
+            try {
+              // Wait for the authorization code
+              const authCode = await callbackServer.waitForAuthCode()
+              getServerLogger(server).info(`OAuth auth code received`, { serverName: server.name })
+
+              // Complete the OAuth flow
+              await transport.finishAuth(authCode)
+
+              getServerLogger(server).info(`OAuth token exchange completed`, { serverName: server.name })
+
+              const newTransport = await initTransport()
+              // Try to connect again
+              await client.connect(newTransport)
+
+              getServerLogger(server).info(`OAuth re-authentication successful — client reconnected`, {
+                serverName: server.name
+              })
+            } catch (oauthError) {
+              getServerLogger(server).error(`OAuth authentication failed`, oauthError as Error)
+              throw new Error(
+                `OAuth authentication failed: ${oauthError instanceof Error ? oauthError.message : String(oauthError)}`
+              )
+            } finally {
+              // Clear the timeout and close the callback server
+              clearTimeout(timeoutId)
+              void callbackServer.close()
+              getServerLogger(server).info(`OAuth callback server closed`, { serverName: server.name })
+            }
+          } catch (error) {
+            settled = true
+            release({ ok: false, error: error instanceof Error ? error : new Error(String(error)) })
+            throw error
           } finally {
-            // Clear the timeout and close the callback server
-            clearTimeout(timeoutId)
-            void callbackServer.close()
+            // Always clean up the lock
+            this.authLocks.delete(serverKey)
+            if (!settled) {
+              release({ ok: true })
+            }
           }
         }
 
@@ -617,7 +689,10 @@ class McpService {
               error instanceof Error &&
               (error.name === 'UnauthorizedError' || error.message.includes('Unauthorized'))
             ) {
-              logger.debug(`Authentication required for server: ${server.name}`)
+              logger.info(`Authentication required for server: ${server.name} — triggering handleAuth()`, {
+                errorName: error.name,
+                serverName: server.name
+              })
               await handleAuth(client, transport as SSEClientTransport | StreamableHTTPClientTransport)
             } else {
               throw error

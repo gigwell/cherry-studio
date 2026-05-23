@@ -1,3 +1,5 @@
+import crypto from 'node:crypto'
+
 import { loggerService } from '@logger'
 import type {
   OAuthClientInformation,
@@ -54,8 +56,15 @@ export class JsonFileStorage implements IOAuthStorage {
       // Update timestamp
       data.lastUpdated = Date.now()
 
-      // Write file atomically
-      const tempPath = `${this.filePath}.tmp`
+      // Write file atomically using a unique temp path per write.
+      // A fixed `.tmp` suffix caused ENOENT races when concurrent
+      // saveTokens calls (serialized by the provider mutex but overlapping
+      // in the writeStorage step) clobbered each other's temp files:
+      //   Call A: writeFile("foo.tmp") → rename("foo.tmp" → "foo.json") ✓
+      //   Call B: writeFile("foo.tmp") ← overwrites A's tmp
+      //   Call A: rename("foo.tmp" → "foo.json") ← ENOENT, B already renamed it
+      // Using a UUID suffix eliminates the collision.
+      const tempPath = `${this.filePath}.${crypto.randomUUID()}.tmp`
       await fs.writeFile(tempPath, JSON.stringify(data, null, 2))
       await fs.rename(tempPath, this.filePath)
 
@@ -119,5 +128,18 @@ export class JsonFileStorage implements IOAuthStorage {
         throw new Error(`Failed to clear OAuth storage: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
+  }
+
+  async getLastTokenSaveAt(): Promise<number | undefined> {
+    const data = await this.readStorage()
+    return data.lastTokenSaveAt
+  }
+
+  async setLastTokenSaveAt(ts: number): Promise<void> {
+    const data = await this.readStorage()
+    await this.writeStorage({
+      ...data,
+      lastTokenSaveAt: ts
+    })
   }
 }
