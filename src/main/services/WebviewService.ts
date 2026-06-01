@@ -1,7 +1,7 @@
 import { loggerService } from '@logger'
 import { t } from '@main/utils/locales'
 import { IpcChannel } from '@shared/IpcChannel'
-import { app, dialog, session, shell, webContents } from 'electron'
+import { app, clipboard, dialog, Menu, MenuItem, session, shell, webContents } from 'electron'
 import { promises as fs } from 'fs'
 
 import { configManager } from './ConfigManager'
@@ -119,14 +119,92 @@ const attachKeyboardHandler = (contents: Electron.WebContents) => {
   })
 }
 
+const attachContextMenu = (contents: Electron.WebContents) => {
+  if (contents.getType?.() !== 'webview') {
+    return
+  }
+
+  contents.on('context-menu', (_event, params) => {
+    const menuItems: MenuItem[] = []
+
+    // Navigation
+    if (contents.canGoBack()) {
+      menuItems.push(new MenuItem({ label: 'Back', click: () => contents.goBack() }))
+    }
+    if (contents.canGoForward()) {
+      menuItems.push(new MenuItem({ label: 'Forward', click: () => contents.goForward() }))
+    }
+    menuItems.push(new MenuItem({ label: 'Reload', click: () => contents.reload() }))
+
+    if (menuItems.length > 0) {
+      menuItems.push(new MenuItem({ type: 'separator' }))
+    }
+
+    // Link actions
+    if (params.linkURL) {
+      menuItems.push(new MenuItem({ label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) }))
+      if (isSafeExternalUrl(params.linkURL)) {
+        menuItems.push(
+          new MenuItem({
+            label: 'Open Link in Browser',
+            click: () => void shell.openExternal(params.linkURL)
+          })
+        )
+      }
+      menuItems.push(new MenuItem({ type: 'separator' }))
+    }
+
+    // Edit actions
+    if (params.isEditable) {
+      menuItems.push(
+        new MenuItem({ label: 'Cut', role: 'cut' }),
+        new MenuItem({ label: 'Copy', role: 'copy' }),
+        new MenuItem({ label: 'Paste', role: 'paste' })
+      )
+    } else if (params.selectionText) {
+      menuItems.push(new MenuItem({ label: 'Copy', role: 'copy' }))
+    }
+
+    if (params.isEditable || params.selectionText) {
+      menuItems.push(new MenuItem({ label: 'Select All', role: 'selectAll' }))
+      menuItems.push(new MenuItem({ type: 'separator' }))
+    }
+
+    // Image actions
+    if (params.hasImageContents && params.srcURL) {
+      menuItems.push(new MenuItem({ label: 'Copy Image Address', click: () => clipboard.writeText(params.srcURL) }))
+      menuItems.push(new MenuItem({ type: 'separator' }))
+    }
+
+    // DevTools — only when developer mode is enabled
+    if (configManager.getEnableDeveloperMode()) {
+      menuItems.push(
+        new MenuItem({
+          label: 'Inspect Element',
+          click: () => contents.inspectElement(params.x, params.y)
+        })
+      )
+    }
+
+    const menu = Menu.buildFromTemplate(menuItems)
+    menu.popup()
+  })
+
+  contents.once('destroyed', () => {
+    contents.removeAllListeners('context-menu')
+  })
+}
+
 export function initWebviewHotkeys() {
   webContents.getAllWebContents().forEach((contents) => {
     if (contents.isDestroyed()) return
     attachKeyboardHandler(contents)
+    attachContextMenu(contents)
   })
 
   app.on('web-contents-created', (_, contents) => {
     attachKeyboardHandler(contents)
+    attachContextMenu(contents)
   })
 }
 
