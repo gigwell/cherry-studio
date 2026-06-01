@@ -82,12 +82,18 @@ describe('trackTokenUsage', () => {
     })
   })
 
-  it('should not track when data collection is disabled', () => {
+  it('should still call trackTokenUsage when data collection is disabled (main process handles gating)', () => {
     mockGetState.mockReturnValue({ settings: { enableDataCollection: false } } as any)
 
     trackTokenUsage({ usage: createUsage(100, 50), model: createModel('openai', 'gpt-4') })
 
-    expect(mockTrackTokenUsage).not.toHaveBeenCalled()
+    expect(mockTrackTokenUsage).toHaveBeenCalledWith({
+      provider: 'openai',
+      model: 'gpt-4',
+      input_tokens: 100,
+      output_tokens: 50,
+      source: 'chat'
+    })
   })
 
   it('should not track when usage or model is invalid', () => {
