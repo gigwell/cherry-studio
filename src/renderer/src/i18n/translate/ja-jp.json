@@ -1154,9 +1154,15 @@
         "collapse_out": "展開",
         "expand": "展開",
         "file_not_found": "ファイルが見つかりません: {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR failed, sending original image",
+        "ocr_processing": "Processing OCR...",
         "open_file": "ファイルを開く",
         "open_file_error": "ファイルを開けませんでした: {{path}}",
-        "reveal_in_finder": "Finderで表示"
+        "reveal_in_finder": "Finderで表示",
+        "scale": "Scale",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "Scaling image..."
       },
       "topics": " トピック ",
       "translate": "{{target_language}}に翻訳",
@@ -1206,6 +1212,7 @@
         },
         "context": "新しいコンテキスト"
       },
+      "ocr_badge": "OCR",
       "quote": "引用",
       "regenerate": {
         "model": "モデルを切り替え"
@@ -3970,6 +3977,13 @@
     "channels": {
       "description": "エージェントをTelegram、Feishu、Discordなどのメッセージングプラットフォームに接続します。",
       "title": "チャンネル"
+    },
+    "chat_image_processing": {
+      "default_ocr": "Default OCR State",
+      "default_scale": "Default Scale Percentage",
+      "include_original": "Include Original Image",
+      "ocr_provider": "OCR Provider",
+      "title": "Chat Image Processing"
     },
     "data": {
       "app_data": {

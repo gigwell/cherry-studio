@@ -1154,9 +1154,15 @@
         "collapse_out": "Elimină din restrângere",
         "expand": "Extinde",
         "file_not_found": "Fișier negăsit: {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR failed, sending original image",
+        "ocr_processing": "Processing OCR...",
         "open_file": "Deschide fișier",
         "open_file_error": "Nu s-a putut deschide fișierul: {{path}}",
-        "reveal_in_finder": "Afișează în Finder"
+        "reveal_in_finder": "Afișează în Finder",
+        "scale": "Scale",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "Scaling image..."
       },
       "topics": " Subiecte ",
       "translate": "Tradu în {{target_language}}",
@@ -1206,6 +1212,7 @@
         },
         "context": "Context nou"
       },
+      "ocr_badge": "OCR",
       "quote": "Citează",
       "regenerate": {
         "model": "Schimbă modelul"
@@ -3970,6 +3977,13 @@
     "channels": {
       "description": "Conectați agenți la platforme de mesagerie precum Telegram, Feishu, Discord și altele.",
       "title": "Canale"
+    },
+    "chat_image_processing": {
+      "default_ocr": "Default OCR State",
+      "default_scale": "Default Scale Percentage",
+      "include_original": "Include Original Image",
+      "ocr_provider": "OCR Provider",
+      "title": "Chat Image Processing"
     },
     "data": {
       "app_data": {
