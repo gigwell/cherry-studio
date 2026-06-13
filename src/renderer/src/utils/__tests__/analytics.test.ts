@@ -75,6 +75,18 @@ describe('trackTokenUsage', () => {
     })
   })
 
+  it('should still call trackTokenUsage when data collection is disabled (main process handles gating)', () => {
+    trackTokenUsage({ usage: createUsage(100, 50), model: createModel('openai', 'gpt-4') })
+
+    expect(mockTrackTokenUsage).toHaveBeenCalledWith({
+      provider: 'openai',
+      model: 'gpt-4',
+      input_tokens: 100,
+      output_tokens: 50,
+      source: 'chat'
+    })
+  })
+
   it('should not track when usage or model is invalid', () => {
     trackTokenUsage({ usage: undefined, model: createModel('openai', 'gpt-4') })
     trackTokenUsage({ usage: createUsage(100, 50), model: undefined })
