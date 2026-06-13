@@ -12,6 +12,7 @@ import db from '@renderer/databases'
 import { useAssistant } from '@renderer/hooks/useAssistant'
 import { useInputText } from '@renderer/hooks/useInputText'
 import { useMessageOperations, useTopicLoading } from '@renderer/hooks/useMessageOperations'
+import { useOcrProviders } from '@renderer/hooks/useOcrProvider'
 import { useSettings } from '@renderer/hooks/useSettings'
 import { useShortcut } from '@renderer/hooks/useShortcuts'
 import { useTextareaResize } from '@renderer/hooks/useTextareaResize'
@@ -26,6 +27,7 @@ import { getDefaultTopic } from '@renderer/services/AssistantService'
 import { CacheService } from '@renderer/services/CacheService'
 import { EVENT_NAMES, EventEmitter } from '@renderer/services/EventService'
 import FileManager from '@renderer/services/FileManager'
+import { processImageAttachments } from '@renderer/services/ImageProcessingService'
 import { checkRateLimit, getUserMessage } from '@renderer/services/MessagesService'
 import { spanManagerService } from '@renderer/services/SpanManagerService'
 import { estimateTextTokens as estimateTxtTokens, estimateUserPromptUsage } from '@renderer/services/TokenService'
@@ -35,6 +37,7 @@ import { sendMessage as _sendMessage } from '@renderer/store/thunk/messageThunk'
 import {
   type Assistant,
   type FileMetadata,
+  isImageFileMetadata,
   type KnowledgeBase,
   type Model,
   type Topic,
@@ -137,8 +140,9 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
   const scope = topic.type ?? TopicType.Chat
   const config = getInputbarConfig(scope)
 
-  const { files, mentionedModels, selectedKnowledgeBases } = useInputbarToolsState()
-  const { setFiles, setMentionedModels, setSelectedKnowledgeBases } = useInputbarToolsDispatch()
+  const { files, mentionedModels, selectedKnowledgeBases, ocrEnabled, scalePercent } = useInputbarToolsState()
+  const { setFiles, setMentionedModels, setSelectedKnowledgeBases, setOcrEnabled, setScalePercent } =
+    useInputbarToolsDispatch()
   const { setCouldAddImageFile } = useInputbarToolsInternalDispatch()
 
   const { text, setText } = useInputText({
@@ -160,6 +164,8 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
 
   const { assistant, addTopic, model, setModel, updateAssistant } = useAssistant(initialAssistant.id)
   const { sendMessageShortcut, showInputEstimatedTokens, enableQuickPanelTriggers } = useSettings()
+  const { imageProvider } = useOcrProviders()
+  const includeOriginalImage = useAppSelector((state) => state.chatImageProcessing.includeOriginalImage)
   const [estimateTokenCount, setEstimateTokenCount] = useState(0)
   const [contextCount, setContextCount] = useState({ current: 0, max: 0 })
 
@@ -248,9 +254,50 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
     try {
       const uploadedFiles = await FileManager.uploadFiles(files)
 
-      const baseUserMessage: MessageInputBaseParams = { assistant, topic, content: text }
-      if (uploadedFiles) {
-        baseUserMessage.files = uploadedFiles
+      // Process image attachments with OCR/scaling if enabled
+      let processedFiles: FileMetadata[] | undefined = uploadedFiles
+      let contentText = text
+
+      const hasImageProcessing = (ocrEnabled || scalePercent > 0) && uploadedFiles?.some(isImageFileMetadata)
+      if (hasImageProcessing && uploadedFiles) {
+        const processed = await processImageAttachments(uploadedFiles, {
+          ocrEnabled,
+          scalePercent,
+          includeOriginalImage,
+          ocrProvider: ocrEnabled ? imageProvider : null
+        })
+
+        // Separate OCR text results from image files
+        const ocrTexts: string[] = []
+        const imageFiles: FileMetadata[] = []
+
+        for (const result of processed) {
+          if (result.type === 'text' && result.processingType === 'ocr') {
+            ocrTexts.push(result.content)
+            // If includeOriginalImage, keep the original image file
+            if (result.originalFile) {
+              imageFiles.push(result.originalFile)
+            }
+          } else {
+            // For scaled or unprocessed images, keep the file
+            if (result.originalFile) {
+              imageFiles.push(result.originalFile)
+            }
+          }
+        }
+
+        processedFiles = imageFiles.length > 0 ? imageFiles : undefined
+
+        // Append OCR text to the user's message content
+        if (ocrTexts.length > 0) {
+          const ocrSection = ocrTexts.map((ocrText, i) => `[OCR Image ${i + 1}]\n${ocrText}`).join('\n\n')
+          contentText = contentText ? `${contentText}\n\n${ocrSection}` : ocrSection
+        }
+      }
+
+      const baseUserMessage: MessageInputBaseParams = { assistant, topic, content: contentText }
+      if (processedFiles) {
+        baseUserMessage.files = processedFiles
       }
       if (mentionedModels.length) {
         baseUserMessage.mentions = mentionedModels
@@ -265,6 +312,8 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
 
       setText('')
       setFiles([])
+      setOcrEnabled(false)
+      setScalePercent(0)
       setTimeoutTimer('sendMessage_1', () => setText(''), 500)
       setTimeoutTimer('sendMessage_2', () => resizeTextArea(), 0)
       // Restore focus to textarea after sending to maintain IME state (fcitx5 issue)
@@ -282,9 +331,15 @@ const InputbarInner: FC<InputbarInnerProps> = ({ assistant: initialAssistant, se
     dispatch,
     setText,
     setFiles,
+    setOcrEnabled,
+    setScalePercent,
     setTimeoutTimer,
     resizeTextArea,
-    focusTextarea
+    focusTextarea,
+    ocrEnabled,
+    scalePercent,
+    includeOriginalImage,
+    imageProvider
   ])
 
   const tokenCountProps = useMemo(() => {

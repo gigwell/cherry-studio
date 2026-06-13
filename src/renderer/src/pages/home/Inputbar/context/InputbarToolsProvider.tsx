@@ -18,6 +18,10 @@ export interface InputbarToolsState {
   selectedKnowledgeBases: KnowledgeBase[]
   /** Whether the inputbar is expanded */
   isExpanded: boolean
+  /** Whether OCR is enabled for image attachments */
+  ocrEnabled: boolean
+  /** Scale percentage for image attachments (0 = disabled) */
+  scalePercent: number
 
   /** Whether image files can be added (derived state) */
   couldAddImageFile: boolean
@@ -79,6 +83,8 @@ export interface InputbarToolsDispatch {
   setMentionedModels: React.Dispatch<React.SetStateAction<Model[]>>
   setSelectedKnowledgeBases: React.Dispatch<React.SetStateAction<KnowledgeBase[]>>
   setIsExpanded: React.Dispatch<React.SetStateAction<boolean>>
+  setOcrEnabled: React.Dispatch<React.SetStateAction<boolean>>
+  setScalePercent: React.Dispatch<React.SetStateAction<number>>
 
   /** Parent component actions */
   resizeTextArea: () => void
@@ -169,6 +175,27 @@ export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ ch
   )
   const [isExpanded, setIsExpanded] = useState(initialState?.isExpanded || false)
 
+  // Image processing state (OCR and Scale are mutually exclusive)
+  const [ocrEnabled, setOcrEnabledRaw] = useState(false)
+  const [scalePercent, setScalePercentRaw] = useState(0)
+
+  // Mutual exclusivity wrappers: OCR ON → disable scale; Scale ON → disable OCR
+  const setOcrEnabled = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
+    setOcrEnabledRaw((prev) => {
+      const next = typeof value === 'function' ? value(prev) : value
+      if (next) setScalePercentRaw(0) // OCR ON → disable scale
+      return next
+    })
+  }, [])
+
+  const setScalePercent = useCallback((value: number | ((prev: number) => number)) => {
+    setScalePercentRaw((prev) => {
+      const next = typeof value === 'function' ? value(prev) : value
+      if (next > 0) setOcrEnabledRaw(false) // Scale ON → disable OCR
+      return next
+    })
+  }, [])
+
   // Derived state (internal management)
   const [couldAddImageFile, setCouldAddImageFile] = useState(initialState?.couldAddImageFile || false)
   const [extensions, setExtensions] = useState<string[]>(initialState?.extensions || [])
@@ -249,6 +276,8 @@ export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ ch
       mentionedModels,
       selectedKnowledgeBases,
       isExpanded,
+      ocrEnabled,
+      scalePercent,
       couldAddImageFile,
       couldMentionNotVisionModel,
       extensions
@@ -258,6 +287,8 @@ export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ ch
       mentionedModels,
       selectedKnowledgeBases,
       isExpanded,
+      ocrEnabled,
+      scalePercent,
       couldAddImageFile,
       couldMentionNotVisionModel,
       extensions
@@ -290,6 +321,8 @@ export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ ch
       setMentionedModels,
       setSelectedKnowledgeBases,
       setIsExpanded,
+      setOcrEnabled,
+      setScalePercent,
 
       // Stable actions
       ...stableActions,
@@ -298,7 +331,7 @@ export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ ch
       toolsRegistry: toolsRegistryAPI,
       triggers: triggersAPI
     }),
-    [stableActions, toolsRegistryAPI, triggersAPI]
+    [stableActions, toolsRegistryAPI, triggersAPI, setOcrEnabled, setScalePercent]
   )
 
   // Internal Dispatch (contains setCouldAddImageFile and setExtensions)

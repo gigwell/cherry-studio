@@ -1150,9 +1150,15 @@
         "collapse_out": "Gỡ khỏi trạng thái thu gọn",
         "expand": "Mở rộng",
         "file_not_found": "Không tìm thấy tệp: {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR failed, sending original image",
+        "ocr_processing": "Processing OCR...",
         "open_file": "Mở Tệp",
         "open_file_error": "Không mở được tệp: {{path}}",
-        "reveal_in_finder": "Hiển thị trong Finder"
+        "reveal_in_finder": "Hiển thị trong Finder",
+        "scale": "Scale",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "Scaling image..."
       },
       "topics": "Chủ đề",
       "translate": "Dịch sang {{target_language}}",
@@ -1202,6 +1208,7 @@
         },
         "context": "Bối cảnh Mới"
       },
+      "ocr_badge": "OCR",
       "quote": "Trích dẫn",
       "regenerate": {
         "model": "Chuyển đổi mô hình"
@@ -3982,6 +3989,13 @@
     "channels": {
       "description": "Kết nối các tác nhân với các nền tảng nhắn tin như Telegram, Feishu, Discord và nhiều hơn nữa.",
       "title": "Kênh"
+    },
+    "chat_image_processing": {
+      "default_ocr": "Default OCR State",
+      "default_scale": "Default Scale Percentage",
+      "include_original": "Include Original Image",
+      "ocr_provider": "OCR Provider",
+      "title": "Chat Image Processing"
     },
     "data": {
       "app_data": {
