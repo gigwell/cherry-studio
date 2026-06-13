@@ -1154,9 +1154,15 @@
         "collapse_out": "Αφαίρεση από σύμπτυξη",
         "expand": "Επέκταση",
         "file_not_found": "Δεν βρέθηκε το αρχείο: {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR failed, sending original image",
+        "ocr_processing": "Processing OCR...",
         "open_file": "Άνοιγμα Αρχείου",
         "open_file_error": "Αποτυχία ανοίγματος αρχείου: {{path}}",
-        "reveal_in_finder": "Εμφάνιση στον Finder"
+        "reveal_in_finder": "Εμφάνιση στον Finder",
+        "scale": "Scale",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "Scaling image..."
       },
       "topics": "Θέματα",
       "translate": "Μετάφραση στο {{target_language}}",
@@ -1206,6 +1212,7 @@
         },
         "context": "Καθαρισμός ενδιάμεσων"
       },
+      "ocr_badge": "OCR",
       "quote": "Αναφορά",
       "regenerate": {
         "model": "Εναλλαγή μοντέλου"
@@ -3970,6 +3977,13 @@
     "channels": {
       "description": "Συνδέστε πράκτορες με πλατφόρμες μηνυμάτων όπως το Telegram, το Feishu, το Discord και άλλες.",
       "title": "Κανάλια"
+    },
+    "chat_image_processing": {
+      "default_ocr": "Default OCR State",
+      "default_scale": "Default Scale Percentage",
+      "include_original": "Include Original Image",
+      "ocr_provider": "OCR Provider",
+      "title": "Chat Image Processing"
     },
     "data": {
       "app_data": {

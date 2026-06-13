@@ -1154,9 +1154,15 @@
         "collapse_out": "Развернуть",
         "expand": "Развернуть",
         "file_not_found": "Файл не найден: {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR failed, sending original image",
+        "ocr_processing": "Processing OCR...",
         "open_file": "Открыть файл",
         "open_file_error": "Не удалось открыть файл: {{path}}",
-        "reveal_in_finder": "Показать в Finder"
+        "reveal_in_finder": "Показать в Finder",
+        "scale": "Scale",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "Scaling image..."
       },
       "topics": " Топики ",
       "translate": "Перевести на {{target_language}}",
@@ -1206,6 +1212,7 @@
         },
         "context": "Новый контекст"
       },
+      "ocr_badge": "OCR",
       "quote": "Цитата",
       "regenerate": {
         "model": "Переключить модель"
@@ -3970,6 +3977,13 @@
     "channels": {
       "description": "Подключайте агентов к платформам обмена сообщениями, таким как Telegram, Feishu, Discord и другим.",
       "title": "Каналы"
+    },
+    "chat_image_processing": {
+      "default_ocr": "Default OCR State",
+      "default_scale": "Default Scale Percentage",
+      "include_original": "Include Original Image",
+      "ocr_provider": "OCR Provider",
+      "title": "Chat Image Processing"
     },
     "data": {
       "app_data": {

@@ -1154,9 +1154,15 @@
         "collapse_out": "Retirer de la réduction",
         "expand": "Développer",
         "file_not_found": "Fichier introuvable : {{path}}",
+        "ocr": "OCR",
+        "ocr_error": "OCR failed, sending original image",
+        "ocr_processing": "Processing OCR...",
         "open_file": "Ouvrir le fichier",
         "open_file_error": "Échec de l'ouverture du fichier : {{path}}",
-        "reveal_in_finder": "Afficher dans le Finder"
+        "reveal_in_finder": "Afficher dans le Finder",
+        "scale": "Scale",
+        "scale_percent": "{{percent}}%",
+        "scale_processing": "Scaling image..."
       },
       "topics": "Sujets",
       "translate": "Traduire en {{target_language}}",
@@ -1206,6 +1212,7 @@
         },
         "context": "Effacer le contexte"
       },
+      "ocr_badge": "OCR",
       "quote": "Citer",
       "regenerate": {
         "model": "Changer de modèle"
@@ -3970,6 +3977,13 @@
     "channels": {
       "description": "Connectez des agents à des plateformes de messagerie comme Telegram, Feishu, Discord, et bien plus encore.",
       "title": "Chaînes"
+    },
+    "chat_image_processing": {
+      "default_ocr": "Default OCR State",
+      "default_scale": "Default Scale Percentage",
+      "include_original": "Include Original Image",
+      "ocr_provider": "OCR Provider",
+      "title": "Chat Image Processing"
     },
     "data": {
       "app_data": {
