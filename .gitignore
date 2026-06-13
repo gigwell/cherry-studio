@@ -80,4 +80,6 @@ test-results
 YOUR_MEMORY_FILE_PATH
 
 .sessions/
+
+.factory
 AGENTS.local.md
