@@ -3,7 +3,7 @@ import { TopView } from '@renderer/components/TopView'
 import { useInstalledSkills } from '@renderer/hooks/useSkills'
 import type { InstalledSkill, LocalSkill } from '@types'
 import { Button, Card, type CardProps, Empty, Spin, Switch, Tag } from 'antd'
-import { Plus, Puzzle } from 'lucide-react'
+import { Plus, Puzzle, RefreshCw } from 'lucide-react'
 import { type FC, memo, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -101,7 +101,7 @@ export const InstalledSkillsSettings: FC<AgentOrSessionSettingsProps> = ({ agent
   // is the agent id.
   const agentId =
     agentBase && 'agent_id' in agentBase && typeof agentBase.agent_id === 'string' ? agentBase.agent_id : agentBase?.id
-  const { skills, loading, error, toggle } = useInstalledSkills(agentId)
+  const { skills, loading, rescanning, error, toggle, rescan } = useInstalledSkills(agentId)
   const [filter, setFilter] = useState('')
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [localPlugins, setLocalSkills] = useState<LocalSkill[]>([])
@@ -116,6 +116,20 @@ export const InstalledSkillsSettings: FC<AgentOrSessionSettingsProps> = ({ agent
       }
     })
   }, [workdir])
+
+  const handleRescan = useCallback(async () => {
+    const changeCount = await rescan()
+    if (changeCount > 0) {
+      // Re-read local skills too in case the rescan added skill dirs to the workspace
+      if (workdir) {
+        void window.api.skill.listLocal(workdir).then((result) => {
+          if (result.success) {
+            setLocalSkills(result.data)
+          }
+        })
+      }
+    }
+  }, [rescan, workdir])
 
   const filteredSkills = useMemo(() => {
     if (!filter.trim()) return skills
@@ -159,6 +173,13 @@ export const InstalledSkillsSettings: FC<AgentOrSessionSettingsProps> = ({ agent
                 placeholder={t('agent.settings.skills.searchPlaceholder', 'Search skills...')}
                 tooltip={t('agent.settings.skills.searchPlaceholder', 'Search skills...')}
                 style={searchBarStyle}
+              />
+              <Button
+                icon={<RefreshCw size={16} className={rescanning ? 'animate-spin' : ''} />}
+                type="text"
+                size="small"
+                onClick={handleRescan}
+                title={t('settings.skills.rescanTooltip', 'Rescan skill directory for changes')}
               />
               <Button
                 icon={<Plus size={18} />}
