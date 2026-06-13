@@ -295,15 +295,29 @@ class McpService {
           return existingClient
         }
       } catch (error: any) {
-        // Ping failure (timeout, network blip) should NOT destroy the cached
-        // client.  A failed health check is not evidence that the connection is
-        // dead — the server may simply be slow.  If the connection is truly
-        // broken, the next actual MCP request will fail and the caller can
-        // handle that error with proper user-facing feedback.  Destroying the
-        // client here forces a full reconnect through the OAuth auth() path,
-        // which can invalidate perfectly good refresh tokens and trigger an
-        // unwanted re-authorization popup.
-        getServerLogger(server).warn(`Ping failed for ${server.name} — keeping existing client`, error as Error)
+        // Ping failure should NOT destroy the cached client.  A failed health
+        // check is not evidence that the connection is dead — the server may
+        // simply be slow.  If the connection is truly broken, the next actual
+        // MCP request will fail and the caller can handle that error with
+        // proper user-facing feedback.  Destroying the client here forces a
+        // full reconnect through the OAuth auth() path, which can invalidate
+        // perfectly good refresh tokens and trigger an unwanted
+        // re-authorization popup.
+        const isAuthError =
+          error?.name === 'UnauthorizedError' ||
+          error?.message?.includes('Unauthorized') ||
+          error?.name === 'InvalidGrantError'
+        if (isAuthError) {
+          getServerLogger(server).warn(
+            `Ping failed for ${server.name} — auth error (tokens likely expired), keeping existing client`,
+            { errorName: error?.name, errorMessage: error?.message }
+          )
+        } else {
+          getServerLogger(server).warn(`Ping failed for ${server.name} — keeping existing client`, {
+            errorName: error?.name,
+            errorMessage: error?.message
+          })
+        }
         return existingClient
       }
     }
@@ -620,18 +634,20 @@ class McpService {
             try {
               // Wait for the authorization code
               const authCode = await callbackServer.waitForAuthCode()
-              getServerLogger(server).debug(`Received auth code`)
+              getServerLogger(server).info(`OAuth auth code received`, { serverName: server.name })
 
               // Complete the OAuth flow
               await transport.finishAuth(authCode)
 
-              getServerLogger(server).debug(`OAuth flow completed`)
+              getServerLogger(server).info(`OAuth token exchange completed`, { serverName: server.name })
 
               const newTransport = await initTransport()
               // Try to connect again
               await client.connect(newTransport)
 
-              getServerLogger(server).debug(`Successfully authenticated`)
+              getServerLogger(server).info(`OAuth re-authentication successful — client reconnected`, {
+                serverName: server.name
+              })
             } catch (oauthError) {
               getServerLogger(server).error(`OAuth authentication failed`, oauthError as Error)
               throw new Error(
@@ -641,6 +657,7 @@ class McpService {
               // Clear the timeout and close the callback server
               clearTimeout(timeoutId)
               void callbackServer.close()
+              getServerLogger(server).info(`OAuth callback server closed`, { serverName: server.name })
             }
           } catch (error) {
             settled = true
@@ -672,7 +689,10 @@ class McpService {
               error instanceof Error &&
               (error.name === 'UnauthorizedError' || error.message.includes('Unauthorized'))
             ) {
-              logger.debug(`Authentication required for server: ${server.name}`)
+              logger.info(`Authentication required for server: ${server.name} — triggering handleAuth()`, {
+                errorName: error.name,
+                serverName: server.name
+              })
               await handleAuth(client, transport as SSEClientTransport | StreamableHTTPClientTransport)
             } else {
               throw error
