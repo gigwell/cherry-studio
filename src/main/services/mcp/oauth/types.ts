@@ -11,13 +11,18 @@ export interface OAuthStorageData {
   tokens?: OAuthTokens
   codeVerifier?: string
   lastUpdated: number
+  /** Timestamp (ms since epoch) of the last successful token save.
+   *  Persisted so the invalidation guard survives across provider
+   *  re-instantiation (e.g. after a ping failure triggers a reconnect). */
+  lastTokenSaveAt?: number
 }
 
 export const OAuthStorageSchema = z.object({
   clientInfo: z.any().optional(),
   tokens: z.any().optional(),
   codeVerifier: z.string().optional(),
-  lastUpdated: z.number()
+  lastUpdated: z.number(),
+  lastTokenSaveAt: z.number().optional()
 })
 
 export interface IOAuthStorage {
@@ -28,6 +33,8 @@ export interface IOAuthStorage {
   getCodeVerifier(): Promise<string>
   saveCodeVerifier(codeVerifier: string): Promise<void>
   clear(): Promise<void>
+  getLastTokenSaveAt(): Promise<number | undefined>
+  setLastTokenSaveAt(ts: number): Promise<void>
 }
 
 /**
