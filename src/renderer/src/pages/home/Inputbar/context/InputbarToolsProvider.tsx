@@ -1,7 +1,12 @@
+import { loggerService } from '@logger'
 import type { QuickPanelListItem, QuickPanelReservedSymbol } from '@renderer/components/QuickPanel'
-import type { FileMetadata, KnowledgeBase, Model } from '@renderer/types'
-import { FILE_TYPE } from '@renderer/types'
+import { useOcrProviders } from '@renderer/hooks/useOcrProvider'
+import * as OcrService from '@renderer/services/ocr/OcrService'
+import type { FileMetadata, ImageFileMetadata, KnowledgeBase, Model } from '@renderer/types'
+import { FILE_TYPE, isImageFileMetadata } from '@renderer/types'
 import React, { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+const logger = loggerService.withContext('InputbarToolsProvider')
 
 type QuickPanelTriggerHandler = (payload?: unknown) => void
 
@@ -168,7 +173,7 @@ interface InputbarToolsProviderProps {
 
 export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ children, initialState, actions }) => {
   // Core state
-  const [files, setFiles] = useState<FileMetadata[]>(initialState?.files || [])
+  const [files, setFilesRaw] = useState<FileMetadata[]>(initialState?.files || [])
   const [mentionedModels, setMentionedModels] = useState<Model[]>(initialState?.mentionedModels || [])
   const [selectedKnowledgeBases, setSelectedKnowledgeBases] = useState<KnowledgeBase[]>(
     initialState?.selectedKnowledgeBases || []
@@ -178,6 +183,19 @@ export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ ch
   // Image processing state (OCR and Scale are mutually exclusive)
   const [ocrEnabled, setOcrEnabledRaw] = useState(false)
   const [scalePercent, setScalePercentRaw] = useState(0)
+
+  // OCR provider for auto-OCR-on-attach
+  const { imageProvider } = useOcrProviders()
+  // Track includeOriginalImage from Redux — read via store.subscribe to avoid re-render
+  const includeOriginalImageRef = useRef(false)
+  useEffect(() => {
+    const unsubscribe = window.store.subscribe(() => {
+      includeOriginalImageRef.current = window.store.getState().chatImageProcessing?.includeOriginalImage ?? false
+    })
+    // Initialize
+    includeOriginalImageRef.current = window.store.getState().chatImageProcessing?.includeOriginalImage ?? false
+    return unsubscribe
+  }, [])
 
   // Mutual exclusivity wrappers: OCR ON → disable scale; Scale ON → disable OCR
   const setOcrEnabled = useCallback((value: boolean | ((prev: boolean) => boolean)) => {
@@ -192,6 +210,134 @@ export const InputbarToolsProvider: React.FC<InputbarToolsProviderProps> = ({ ch
     setScalePercentRaw((prev) => {
       const next = typeof value === 'function' ? value(prev) : value
       if (next > 0) setOcrEnabledRaw(false) // Scale ON → disable OCR
+      return next
+    })
+  }, [])
+
+  // Refs for values read inside setFiles callback to avoid stale closures
+  const ocrEnabledRef = useRef(ocrEnabled)
+  useEffect(() => {
+    ocrEnabledRef.current = ocrEnabled
+  }, [ocrEnabled])
+  const imageProviderRef = useRef(imageProvider)
+  useEffect(() => {
+    imageProviderRef.current = imageProvider
+  }, [imageProvider])
+
+  // Wrapped setFiles: when OCR is enabled, auto-OCR newly attached images and
+  // replace them with text file attachments (attachment pill, not textarea).
+  const prevFileIdsRef = useRef<Set<string>>(new Set())
+  const setFiles = useCallback((valueOrUpdater: FileMetadata[] | ((prev: FileMetadata[]) => FileMetadata[])) => {
+    setFilesRaw((prev) => {
+      const next = typeof valueOrUpdater === 'function' ? valueOrUpdater(prev) : valueOrUpdater
+
+      // Only trigger auto-OCR if OCR is enabled
+      if (!ocrEnabledRef.current) {
+        prevFileIdsRef.current = new Set(next.map((f) => f.id))
+        return next
+      }
+
+      // Find newly added image files (present in next but not in prev)
+      const prevIds = prevFileIdsRef.current
+      const newImages: ImageFileMetadata[] = []
+      for (const f of next) {
+        if (!prevIds.has(f.id) && isImageFileMetadata(f)) {
+          newImages.push(f)
+        }
+      }
+      prevFileIdsRef.current = new Set(next.map((f) => f.id))
+
+      if (newImages.length === 0) {
+        return next
+      }
+
+      // Fire-and-forget: OCR each new image, then replace with text attachment
+      // The image shows as a pill briefly, then gets swapped for a text pill once OCR completes.
+      const includeOriginal = includeOriginalImageRef.current
+
+      // Resolve a working OCR provider: prefer the user's selected provider,
+      // fall back to "system" if it's not registered on the main process.
+      const resolveProvider = async () => {
+        const preferred = imageProviderRef.current
+        try {
+          const registered = await window.api.ocr.listProviders()
+          if (preferred && registered.includes(preferred.id)) return preferred
+          // Fallback: use the first registered image-capable provider
+          const state = window.store.getState()
+          const providers = state.ocr?.providers || []
+          const fallback = providers.find((p) => p.capabilities?.image && registered.includes(p.id))
+          if (fallback) return fallback
+          // Last resort: system provider
+          if (registered.includes('system')) {
+            return { id: 'system', name: 'System OCR', capabilities: { image: true } }
+          }
+          return null
+        } catch {
+          return null
+        }
+      }
+
+      for (const imageFile of newImages) {
+        const imageId = imageFile.id
+
+        resolveProvider()
+          .then(async (provider) => {
+            if (!provider) {
+              logger.warn('Auto-OCR: no registered OCR provider available')
+              window.toast.warning('chat.input.tools.ocr.error')
+              return null
+            }
+            return OcrService.ocr(imageFile, provider)
+          })
+          .then(async (result) => {
+            if (!result) return // provider was null
+            const text = result.text
+            if (!text.trim()) {
+              logger.debug('OCR returned empty text, keeping image', undefined, { imageId })
+              return
+            }
+
+            // Write OCR text as a .txt file to app storage
+            const txtId = `ocr_${imageId}.txt`
+            await window.api.file.writeWithId(txtId, text)
+
+            const txtFile: FileMetadata = {
+              id: txtId,
+              origin_name: `ocr_${imageFile.origin_name || 'image'}.txt`,
+              name: txtId,
+              path: '', // written via writeWithId, path resolved by storageDir
+              created_at: new Date().toISOString(),
+              size: new TextEncoder().encode(text).length,
+              ext: '.txt',
+              type: FILE_TYPE.TEXT,
+              count: 1
+            }
+
+            // Atomically replace the image with the text file
+            setFilesRaw((current) => {
+              const filtered = includeOriginal ? current : current.filter((f) => f.id !== imageId)
+              // Avoid duplicates
+              if (filtered.some((f) => f.id === txtId)) return filtered
+              return [...filtered, txtFile]
+            })
+
+            logger.info('Auto-OCR: replaced image with text attachment', undefined, {
+              imageId,
+              textSize: text.length
+            })
+          })
+          .catch((err) => {
+            logger.warn('Auto-OCR failed, keeping image attachment', err as Error, { imageId })
+            window.toast.warning('chat.input.tools.ocr.error')
+          })
+      }
+
+      // If not including original, remove images immediately (OCR will still run on the persisted file)
+      if (!includeOriginal) {
+        const newImageIds = new Set(newImages.map((f) => f.id))
+        return next.filter((f) => !newImageIds.has(f.id))
+      }
+
       return next
     })
   }, [])
